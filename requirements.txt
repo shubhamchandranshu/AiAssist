@@ -1,0 +1,6 @@
+    requests
+    SpeechRecognition
+    gTTS
+    playsound
+    python-dotenv
+    spotipy
