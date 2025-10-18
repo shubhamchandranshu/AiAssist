@@ -37,18 +37,22 @@ def speak_text(text):
 # ----------------------------- #
 # 🎤 Get User Voice Input
 # ----------------------------- #
-def get_audio_input():
+def get_audio_input(woke):
     r = sr.Recognizer()
     with sr.Microphone() as source:
-        print("🎤 Say something!")
-        audio = r.listen(source)
+        r.adjust_for_ambient_noise(source, duration=1)
+        if woke:
+            print("🎤 Say something!")
+        audio = r.listen(source, phrase_time_limit=6)
 
     try:
         text = r.recognize_google(audio)
+        if text == "":
+            return "None"
         print(f"You said: {text}")
-        return text
+        return text.lower()
     except sr.UnknownValueError:
-        return "Could not understand audio"
+        return "Error"
     except sr.RequestError as e:
         return f"Could not request results; {e}"
 
@@ -163,15 +167,24 @@ def next_song():
 # ----------------------------- #
 def main():
     print("Starting AI Voice Assistant...")
-    speak_text("Hello, I'm Vani. How can I help you today?")
+    #Check for call for ai by user
+    woke = False
+    while not woke:
+        user_prompt = get_audio_input(woke)
+        if "hello vani" in user_prompt.lower():
+            woke = True
+        else:
+            pass
     #Check for active music
     global music_playing
     music_playing = False
 
     while True:
         
-        user_prompt = get_audio_input().lower()
-
+        user_prompt = get_audio_input(woke)
+        if user_prompt in ["Error", "None"]:
+            continue
+        
         # ---- Spotify Voice Commands ----
         if any(phrase in user_prompt for phrase in ["ai shutdown", "exit ai", "stop ai"]):
             print("Shutting down...")
