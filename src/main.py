@@ -171,7 +171,7 @@ def main():
     woke = False
     while not woke:
         user_prompt = get_audio_input(woke)
-        if "hello vani" in user_prompt.lower():
+        if "hello vani" in user_prompt.lower().replace("'", "") or "hey vani" in user_prompt.lower().replace("'", ""):
             woke = True
         else:
             pass
