@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from audio_input import get_audio_input
 from llm import ai_call, speak_response
 from speak_text import speak_text
-from spotify_run import play_song, pause_music, resume_music, next_song, stop_music
+from spotify_run import play_song, pause_music, resume_music, next_song
 from stop_control import stop_response
 from stop_flag import stop_event  # Shared stop flag
 
@@ -43,7 +43,6 @@ def handle_music_commands(user_prompt):
         return True
 
     elif any(phrase in user_prompt for phrase in ["stop song", "end music", "music off"]):
-        stop_music()
         music_playing = False
         return True
 
@@ -67,7 +66,6 @@ def after_startup():
         if any(phrase in user_prompt for phrase in ["ai shutdown", "exit ai", "stop ai"]):
             print("🛑 Shutting down AI assistant...")
             speak_text("Goodbye!")
-            stop_music()
             sys.exit()
 
         # ---- Spotify Play Command ----
@@ -97,9 +95,15 @@ def after_startup():
         # ---- AI Conversation ----
         else:
             ai_response = ai_call(user_prompt)
+            music_playing = False
 
             # Start stop listener thread
-            threading.Thread(target=stop_response, daemon=True).start()
+            def check_stop():
+                while True:
+                    if stop_response():
+                        sys.exit()
+
+            threading.Thread(target=check_stop, daemon=True).start()
 
             # Speak AI response with stop-event support
             speak_response(ai_response, stop_event)
@@ -113,7 +117,6 @@ def after_startup():
                 continue
             if any(phrase in user_prompt for phrase in ["stop ai", "exit ai", "shutdown ai"]):
                 speak_text("Goodbye!")
-                stop_music()
                 sys.exit()
 
 
@@ -131,7 +134,6 @@ def main():
         user_prompt_lower = user_prompt.lower().replace("'", "")
 
         if "hello vani" in user_prompt_lower or "hey vani" in user_prompt_lower:
-            speak_text("Hello! How can I help you?")
             woke = True
             after_startup()
 

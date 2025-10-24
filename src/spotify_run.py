@@ -6,7 +6,6 @@ from dotenv import load_dotenv
 from speak_text import speak_text
 import spotipy
 from spotipy.oauth2 import SpotifyOAuth
-from stop_control import stop_event  # Shared stop flag
 
 load_dotenv()
 
@@ -49,9 +48,6 @@ def play_song(song_name):
     # Wait until a Spotify device is available
     while not get_active_device():
         time.sleep(0.5)
-        if stop_event.is_set():
-            print("🛑 Stopped before starting playback.")
-            return
 
     device_id = get_active_device()
     results = sp.search(q=song_name, limit=1, type='track')
@@ -62,14 +58,6 @@ def play_song(song_name):
         speak_text(f"Playing {song_name}")
 
         # Monitor playback and stop if stop_event is triggered
-        while True:
-            if stop_event.is_set():
-                stop_music()
-                break
-            playback = sp.current_playback()
-            if not playback or not playback['is_playing']:
-                break
-            time.sleep(0.5)
 
     else:
         msg = "I couldn’t find that song on Spotify."
@@ -99,12 +87,3 @@ def next_song():
         speak_text("Skipped to the next song.")
     except:
         speak_text("Could not skip song, please ensure Spotify is open and active.")
-
-def stop_music():
-    try:
-        sp.pause_playback()
-        print("⏹️ Music stopped.")
-        speak_text("Music stopped.")
-    except:
-        print("⏹️ No active Spotify playback to stop.")
-        speak_text("No active Spotify playback to stop.")
