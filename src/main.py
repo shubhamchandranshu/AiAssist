@@ -1,198 +1,77 @@
-import os
-import json
-import requests
-import speech_recognition as sr
-from gtts import gTTS
-from playsound import playsound
-from dotenv import load_dotenv
-import spotipy
-from spotipy.oauth2 import SpotifyOAuth
+import threading
 import random
+import sys
+import time
 
+from dotenv import load_dotenv
+
+from audio_input import get_audio_input
+from llm import ai_call, speak_response
+from speak_text import speak_text
+from spotify_run import play_song, pause_music, resume_music, next_song, stop_music
+from stop_control import stop_response
+from stop_flag import stop_event  # Shared stop flag
+
+# Load environment variables
 load_dotenv()
 
 # ----------------------------- #
-# 🎧 Spotify Authentication
+# ⚙️ Global Variables
 # ----------------------------- #
-scope = "user-read-playback-state,user-modify-playback-state,user-read-currently-playing"
-sp = spotipy.Spotify(auth_manager=SpotifyOAuth(
-    client_id=os.getenv("SPOTIFY_CLIENT_ID"),
-    client_secret=os.getenv("SPOTIFY_CLIENT_SECRET"),
-    redirect_uri=os.getenv("SPOTIFY_REDIRECT_URI"),
-    scope=scope
-))
+music_playing = False
 
 # ----------------------------- #
-# 🔊 Helper: Speak Text
+# 🧩 Helper Functions
 # ----------------------------- #
-def speak_text(text):
-    try:
-        tts = gTTS(text=text, lang='en')
-        tts.save("response.mp3")
-        playsound("response.mp3")
-        os.remove("response.mp3")
-    except Exception as e:
-        print(f"Speech Error: {e}")
-
-# ----------------------------- #
-# 🎤 Get User Voice Input
-# ----------------------------- #
-def get_audio_input(woke):
-    r = sr.Recognizer()
-    with sr.Microphone() as source:
-        r.adjust_for_ambient_noise(source, duration=1)
-        if woke:
-            print("🎤 Say something!")
-        audio = r.listen(source, phrase_time_limit=6)
-
-    try:
-        text = r.recognize_google(audio)
-        if text == "":
-            return "None"
-        print(f"You said: {text}")
-        return text.lower()
-    except sr.UnknownValueError:
-        return "Error"
-    except sr.RequestError as e:
-        return f"Could not request results; {e}"
-
-# ----------------------------- #
-# 🧠 AI Call via OpenRouter
-# ----------------------------- #
-def ai_call(prompt):
-    api_key = os.getenv("OPENROUTER_API_KEY")
-    if not api_key:
-        raise SystemExit("OPENROUTER_API_KEY not set in environment or .env")
-
-    response = requests.post(
-        url="https://openrouter.ai/api/v1/chat/completions",
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        data=json.dumps({
-            "model": "meta-llama/llama-3.3-8b-instruct:free",
-            "messages": [
-                {
-                    "role": "user",
-                    "content": f"(Note: If user asks who are you, say 'I'm Vani, an AI voice assistant.') {prompt}"
-                }
-            ],
-        }),
-    )
-    return response.json()
-
-def speak_response(data_dict):
-    try:
-        text = data_dict["choices"][0]["message"]["content"]
-    except (KeyError, IndexError):
-        speak_text("Sorry, I had trouble understanding the response.")
-        return False
-    print(f"\nVani: {text}\n")
-    speak_text(text)
-    return True
-
-# ----------------------------- #
-# 🎵 Spotify Controls
-# ----------------------------- #
-
-import subprocess
-import psutil
-
-def ensure_spotify_running():
-    """Check if Spotify is running; if not, launch it."""
-    for proc in psutil.process_iter(['name']):
-        if "spotify" in proc.info['name'].lower():
-            return True
-    speak_text("🎵 Launching Spotify...")
-    spotify_path = r"C:\Users\Rajnish\AppData\Roaming\Spotify\Spotify.exe"
-    if os.path.exists(spotify_path):
-        subprocess.Popen(spotify_path)  # 
-    return False
-
-def get_active_device():
-    devices = sp.devices()
-    for device in devices['devices']:
-        if device['is_active']:
-            return device['id']
-    if devices['devices']:
-        return devices['devices'][0]['id']
-    return False
-
-def play_song(song_name):
-    ensure_spotify_running()
-    #Wait till spotify havent started running
-    #check if spotify is running
-    while not get_active_device():
-        pass
-
-    device_id = get_active_device()
-    results = sp.search(q=song_name, limit=1, type='track')
-    if results['tracks']['items']:
-        uri = results['tracks']['items'][0]['uri']
-        sp.start_playback(device_id=device_id, uris=[uri])
-        print(f"🎵 Playing {song_name}")
-        speak_text(f"Playing {song_name}")
-    else:
-        msg = "I couldn’t find that song on Spotify."
-        print("❌ " + msg)
-        speak_text(msg)
-
-def pause_music():
-    try:
-        sp.pause_playback()
-        print("⏸️ Music paused.")
-        speak_text("Music paused.")
-    except:
-        speak_text("No active Spotify playback to pause.")
-
-def resume_music():
-    try:
-        sp.start_playback()
-        print("▶️ Music resumed.")
-        speak_text("Music resumed.")
-    except:
-        speak_text("No active Spotify device found to resume playback.")
-
-def next_song():
-    try:
-        sp.next_track()
-        print("⏭️ Skipped to next track.")
-        speak_text("Skipped to the next song.")
-    except:
-        speak_text("Could not skip song, please ensure Spotify is open and active.")
-
-# ----------------------------- #
-# 🚀 Main Loop
-# ----------------------------- #
-def main():
-    print("Starting AI Voice Assistant...")
-    #Check for call for ai by user
-    woke = False
-    while not woke:
-        user_prompt = get_audio_input(woke)
-        if "hello vani" in user_prompt.lower().replace("'", "") or "hey vani" in user_prompt.lower().replace("'", ""):
-            woke = True
-        else:
-            pass
-    #Check for active music
+def handle_music_commands(user_prompt):
+    """Handle Spotify/music control commands."""
     global music_playing
-    music_playing = False
+    user_prompt = user_prompt.lower()
+
+    if any(phrase in user_prompt for phrase in ["pause music", "pause song", "stop music"]):
+        pause_music()
+        music_playing = False
+        return True
+
+    elif any(phrase in user_prompt for phrase in ["resume music", "continue song", "resume song"]):
+        resume_music()
+        music_playing = True
+        return True
+
+    elif any(phrase in user_prompt for phrase in ["next song", "skip song", "next track"]):
+        next_song()
+        return True
+
+    elif any(phrase in user_prompt for phrase in ["stop song", "end music", "music off"]):
+        stop_music()
+        music_playing = False
+        return True
+
+    return False
+
+# ----------------------------- #
+# 🧠 Main Loop After Wake Word
+# ----------------------------- #
+def after_startup():
+    global music_playing
 
     while True:
-        
-        user_prompt = get_audio_input(woke)
-        if user_prompt in ["Error", "None"]:
+        stop_event.clear()  # Reset stop flag for each command
+        user_prompt = get_audio_input(True)
+        if not user_prompt or user_prompt in ["Error", "None"]:
             continue
-        
-        # ---- Spotify Voice Commands ----
-        if any(phrase in user_prompt for phrase in ["ai shutdown", "exit ai", "stop ai"]):
-            print("Shutting down...")
-            speak_text("Goodbye!")
-            break
 
+        user_prompt = user_prompt.lower()
+
+        # ---- Exit AI ----
+        if any(phrase in user_prompt for phrase in ["ai shutdown", "exit ai", "stop ai"]):
+            print("🛑 Shutting down AI assistant...")
+            speak_text("Goodbye!")
+            stop_music()
+            sys.exit()
+
+        # ---- Spotify Play Command ----
         elif any(phrase in user_prompt for phrase in ["play song", "play a song", "play music", "play something"]):
-            # Extract the song name if user said one
             song_name = (
                 user_prompt.replace("play song", "")
                 .replace("play a song", "")
@@ -207,40 +86,56 @@ def main():
                     "The Weeknd Blinding Lights",
                     "Dua Lipa Levitating"
                 ])
-            play_song(song_name)
+            threading.Thread(target=play_song, args=(song_name,), daemon=True).start()
+            music_playing = True
             continue
+
+        # ---- Music Controls ----
+        elif handle_music_commands(user_prompt):
+            continue
+
+        # ---- AI Conversation ----
         else:
-            #Call Ai for response
             ai_response = ai_call(user_prompt)
-            if not speak_response(ai_response):
-                continue
 
-        # Check if music is playing
+            # Start stop listener thread
+            threading.Thread(target=stop_response, daemon=True).start()
+
+            # Speak AI response with stop-event support
+            speak_response(ai_response, stop_event)
+
+        # ---- Keep checking music playback ----
         while music_playing:
-            get_audio_input()  # Listen for commands while music is playing
-            if any(phrase in user_prompt for phrase in ["pause music", "stop music", "pause song"]):
-                pause_music()
+            user_prompt = get_audio_input(False)
+            if not user_prompt or user_prompt in ["Error", "None"]:
                 continue
+            if handle_music_commands(user_prompt):
+                continue
+            if any(phrase in user_prompt for phrase in ["stop ai", "exit ai", "shutdown ai"]):
+                speak_text("Goodbye!")
+                stop_music()
+                sys.exit()
 
-            elif any(phrase in user_prompt for phrase in ["resume music", "continue song", "resume song"]):
-                resume_music()
-                continue
 
-            elif any(phrase in user_prompt for phrase in ["next song", "skip song", "next track"]):
-                next_song()
-                continue
-            elif any(phrase in user_prompt for phrase in ["stop", "exit", "quit"]):
-                print("Exiting music control...")
-                speak_text("Exiting music control.")
-                music_playing = False
-                break
-            # ---- AI Interaction ----
-            else:
-                ai_response = ai_call(user_prompt)
-                if not speak_response(ai_response):
-                    speak_text("Sorry, I had trouble understanding the response.")
 # ----------------------------- #
-# 🟢 Entry Point
+# 🚀 Entry Point
 # ----------------------------- #
+def main():
+    print("🎙️ Starting AI Voice Assistant...")
+    woke = False
+
+    while not woke:
+        user_prompt = get_audio_input(False)
+        if not user_prompt:
+            continue
+        user_prompt_lower = user_prompt.lower().replace("'", "")
+
+        if "hello vani" in user_prompt_lower or "hey vani" in user_prompt_lower:
+            speak_text("Hello! How can I help you?")
+            woke = True
+            after_startup()
+
+
 if __name__ == "__main__":
     main()
+# ----------------------------- #
