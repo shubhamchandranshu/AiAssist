@@ -45,7 +45,7 @@ AiAssist/
 ### 1️⃣ Clone the repository
 
 ```bash
-git clone https://github.com/your-username/Vani.git
+git clone https://github.com/ShubhamOGdevNew/Vani.git
 cd Vani/src
 ```
 
